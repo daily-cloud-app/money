@@ -1,0 +1,660 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  DailyMoneyFlow backend (draft). Everything runs in your own AWS account:
+  sign-in (Cognito), AI extraction of screenshots / receipts / notifications / forwarded mail
+  (Bedrock), and sync for the app. Delete the stack to remove everything.
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: {default: Basic}
+        Parameters: [AppName, ModelId, MonthlyJobLimit]
+      - Label: {default: Mail receiving (optional)}
+        Parameters: [MailSubdomain]
+      - Label: {default: Lambda code}
+        Parameters: [SourceBaseUrl, CodeS3Bucket, CodeS3Key]
+
+Parameters:
+  AppName:
+    Type: String
+    Default: dmf
+    AllowedPattern: '^[a-z][a-z0-9-]{1,20}$'
+    Description: Prefix of resource names (lowercase letters, digits and hyphens)
+  ModelId:
+    Type: String
+    Default: jp.anthropic.claude-haiku-4-5-20251001-v1:0
+    Description: >-
+      Bedrock model or inference profile used for extraction. The default "jp." profile keeps
+      processing inside Japan (Tokyo / Osaka).
+  MonthlyJobLimit:
+    Type: Number
+    Default: 0
+    MinValue: 0
+    Description: Maximum AI jobs per user per month (0 = unlimited)
+  MailSubdomain:
+    Type: String
+    Default: ''
+    AllowedPattern: '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$|^$'
+    Description: >-
+      Optional. A (sub)domain name you own, used only for receiving forwarded mail (for example
+      mail.example.com). The stack creates a Route 53 hosted zone for it; you then delegate the name
+      to the name servers in the MailNameServers output. Leave empty to deploy without mail receiving.
+  SourceBaseUrl:
+    Type: String
+    Default: 'https://raw.githubusercontent.com/daily-cloud-app/money/main/aws/lambda'
+    Description: >-
+      Base URL (pinned to a commit) that serves common.py, api.py, worker.py and setup.py.
+      Used when CodeS3Bucket is empty.
+  CodeS3Bucket:
+    Type: String
+    Default: ''
+    Description: Bucket that already holds the Lambda ZIP (for development). Overrides SourceBaseUrl.
+  CodeS3Key:
+    Type: String
+    Default: lambda.zip
+    Description: Key of the Lambda ZIP in CodeS3Bucket
+
+Conditions:
+  UseCodeBucket: !Not [!Equals [!Ref CodeS3Bucket, '']]
+  NeedsBootstrap: !Equals [!Ref CodeS3Bucket, '']
+  HasMail: !Not [!Equals [!Ref MailSubdomain, '']]
+
+Resources:
+  # ---------------------------------------------------------------- storage
+  RawBucket:
+    Type: AWS::S3::Bucket
+    DependsOn: QueuePolicy
+    DeletionPolicy: Delete
+    Properties:
+      BucketName: !Sub '${AppName}-raw-${AWS::AccountId}-${AWS::Region}'
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      LifecycleConfiguration:
+        Rules:
+          - Id: DeleteOriginalsAfter30Days
+            Status: Enabled
+            ExpirationInDays: 30
+      NotificationConfiguration:
+        QueueConfigurations:
+          - Event: s3:ObjectCreated:*
+            Queue: !GetAtt JobQueue.Arn
+            Filter:
+              S3Key:
+                Rules:
+                  - {Name: prefix, Value: users/}
+
+  RawBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref RawBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt RawBucket.Arn
+              - !Sub '${RawBucket.Arn}/*'
+            Condition: {Bool: {'aws:SecureTransport': 'false'}}
+          - !If
+            - HasMail
+            - Sid: AllowSesToStoreMail
+              Effect: Allow
+              Principal: {Service: ses.amazonaws.com}
+              Action: s3:PutObject
+              Resource: !Sub '${RawBucket.Arn}/mail/*'
+              Condition:
+                StringEquals:
+                  'aws:SourceAccount': !Ref AWS::AccountId
+                ArnLike:
+                  'aws:SourceArn': !Sub 'arn:aws:ses:${AWS::Region}:${AWS::AccountId}:receipt-rule-set/${AppName}-mail:receipt-rule/*'
+            - !Ref AWS::NoValue
+
+  DeployBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  Table:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete
+    Properties:
+      TableName: !Sub '${AppName}-data'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: pk, AttributeType: S}
+        - {AttributeName: sk, AttributeType: S}
+      KeySchema:
+        - {AttributeName: pk, KeyType: HASH}
+        - {AttributeName: sk, KeyType: RANGE}
+      SSESpecification: {SSEEnabled: true}
+      TimeToLiveSpecification: {AttributeName: ttl, Enabled: true}
+
+  # ---------------------------------------------------------------- queue
+  JobDeadLetterQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${AppName}-jobs-dlq'
+      MessageRetentionPeriod: 1209600
+      SqsManagedSseEnabled: true
+
+  JobQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${AppName}-jobs'
+      VisibilityTimeout: 180
+      SqsManagedSseEnabled: true
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt JobDeadLetterQueue.Arn
+        maxReceiveCount: 3
+
+  QueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref JobQueue]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: s3.amazonaws.com}
+            Action: sqs:SendMessage
+            Resource: !GetAtt JobQueue.Arn
+            Condition:
+              ArnEquals:
+                'aws:SourceArn': !Sub 'arn:aws:s3:::${AppName}-raw-${AWS::AccountId}-${AWS::Region}'
+              StringEquals:
+                'aws:SourceAccount': !Ref AWS::AccountId
+
+  # ---------------------------------------------------------------- sign-in
+  UserPool:
+    Type: AWS::Cognito::UserPool
+    DeletionPolicy: Delete
+    Properties:
+      UserPoolName: !Sub '${AppName}-users'
+      DeletionProtection: INACTIVE
+      AdminCreateUserConfig: {AllowAdminCreateUserOnly: false}
+      AutoVerifiedAttributes: [email]
+      UsernameConfiguration: {CaseSensitive: false}
+      Schema:
+        - {Name: email, AttributeDataType: String, Required: true, Mutable: true}
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 8
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireUppercase: false
+          RequireSymbols: false
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - {Name: verified_email, Priority: 1}
+
+  UserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub '${AppName}-app'
+      UserPoolId: !Ref UserPool
+      GenerateSecret: false
+      PreventUserExistenceErrors: ENABLED
+      ExplicitAuthFlows: [ALLOW_USER_PASSWORD_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      AccessTokenValidity: 1
+      IdTokenValidity: 1
+      RefreshTokenValidity: 30
+      TokenValidityUnits: {AccessToken: hours, IdToken: hours, RefreshToken: days}
+
+  # ---------------------------------------------------------------- Lambda code
+  BootstrapRole:
+    Type: AWS::IAM::Role
+    Condition: NeedsBootstrap
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - {Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: sts:AssumeRole}
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole]
+      Policies:
+        - PolicyName: DeployBucket
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [s3:PutObject, s3:DeleteObject]
+                Resource: !Sub '${DeployBucket.Arn}/*'
+
+  BootstrapLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: NeedsBootstrap
+    DeletionPolicy: Delete
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AppName}-bootstrap'
+      RetentionInDays: 14
+
+  BootstrapFunction:
+    Type: AWS::Lambda::Function
+    Condition: NeedsBootstrap
+    Properties:
+      FunctionName: !Sub '${AppName}-bootstrap'
+      Runtime: python3.12
+      Handler: index.handler
+      Timeout: 120
+      MemorySize: 256
+      Role: !GetAtt BootstrapRole.Arn
+      LoggingConfig: {LogGroup: !Ref BootstrapLogGroup}
+      Code:
+        ZipFile: |
+          # Downloads the Lambda sources (pinned URL) and stores them as lambda.zip.
+          import io, urllib.request, zipfile
+          import boto3, cfnresponse
+          FILES = ['common.py', 'api.py', 'worker.py', 'setup.py']
+          def handler(event, context):
+              p = event['ResourceProperties']
+              s3 = boto3.client('s3')
+              try:
+                  if event['RequestType'] == 'Delete':
+                      s3.delete_object(Bucket=p['Bucket'], Key=p['Key'])
+                  else:
+                      buf = io.BytesIO()
+                      with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
+                          for f in FILES:
+                              with urllib.request.urlopen(p['BaseUrl'].rstrip('/') + '/' + f, timeout=30) as r:
+                                  z.writestr(f, r.read())
+                      s3.put_object(Bucket=p['Bucket'], Key=p['Key'], Body=buf.getvalue())
+                  cfnresponse.send(event, context, cfnresponse.SUCCESS, {'Key': p['Key']}, 'lambda-code')
+              except Exception as e:
+                  print(repr(e))
+                  ok = event['RequestType'] == 'Delete'
+                  cfnresponse.send(event, context, cfnresponse.SUCCESS if ok else cfnresponse.FAILED, {}, 'lambda-code')
+
+  BootstrapInvocation:
+    Type: Custom::LambdaCode
+    Condition: NeedsBootstrap
+    Properties:
+      ServiceToken: !GetAtt BootstrapFunction.Arn
+      BaseUrl: !Ref SourceBaseUrl
+      Bucket: !Ref DeployBucket
+      Key: !Sub 'lambda-${AWS::StackName}.zip'
+
+  # ---------------------------------------------------------------- roles
+  ApiRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - {Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: sts:AssumeRole}
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole]
+      Policies:
+        - PolicyName: Api
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem, dynamodb:Query]
+                Resource: !GetAtt Table.Arn
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub '${RawBucket.Arn}/users/*'
+              - Effect: Allow
+                Action: [cognito-idp:SignUp, cognito-idp:ConfirmSignUp, cognito-idp:InitiateAuth,
+                         cognito-idp:ForgotPassword, cognito-idp:ConfirmForgotPassword]
+                Resource: !GetAtt UserPool.Arn
+
+  WorkerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - {Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: sts:AssumeRole}
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole]
+      Policies:
+        - PolicyName: Worker
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:Query]
+                Resource: !GetAtt Table.Arn
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: [!Sub '${RawBucket.Arn}/users/*', !Sub '${RawBucket.Arn}/mail/*']
+              - Effect: Allow
+                Action: [sqs:ReceiveMessage, sqs:DeleteMessage, sqs:GetQueueAttributes, sqs:SendMessage]
+                Resource: !GetAtt JobQueue.Arn
+              - Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource:
+                  - !Sub 'arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/*'
+                  - 'arn:aws:bedrock:*::foundation-model/*'
+
+  SetupRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - {Effect: Allow, Principal: {Service: lambda.amazonaws.com}, Action: sts:AssumeRole}
+      ManagedPolicyArns: [arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole]
+      Policies:
+        - PolicyName: Setup
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: [ses:SetActiveReceiptRuleSet, ses:DescribeActiveReceiptRuleSet]
+                Resource: '*'
+              - Effect: Allow
+                Action: [s3:ListBucket, s3:ListBucketVersions]
+                Resource: [!GetAtt RawBucket.Arn, !GetAtt DeployBucket.Arn]
+              - Effect: Allow
+                Action: [s3:DeleteObject, s3:DeleteObjectVersion]
+                Resource: [!Sub '${RawBucket.Arn}/*', !Sub '${DeployBucket.Arn}/*']
+
+  # ---------------------------------------------------------------- functions
+  ApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    Properties: {LogGroupName: !Sub '/aws/lambda/${AppName}-api', RetentionInDays: 14}
+
+  ApiFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${AppName}-api'
+      Runtime: python3.12
+      Handler: api.handler
+      Timeout: 15
+      MemorySize: 256
+      Role: !GetAtt ApiRole.Arn
+      LoggingConfig: {LogGroup: !Ref ApiLogGroup}
+      Code:
+        S3Bucket: !If [UseCodeBucket, !Ref CodeS3Bucket, !Ref DeployBucket]
+        S3Key: !If [UseCodeBucket, !Ref CodeS3Key, !GetAtt BootstrapInvocation.Key]
+      Environment:
+        Variables:
+          APP_NAME: DailyMoneyFlow
+          TABLE_NAME: !Ref Table
+          RAW_BUCKET: !Ref RawBucket
+          USER_POOL_CLIENT_ID: !Ref UserPoolClient
+          MAIL_DOMAIN: !If [HasMail, !Ref MailSubdomain, '']
+
+  WorkerLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    Properties: {LogGroupName: !Sub '/aws/lambda/${AppName}-worker', RetentionInDays: 14}
+
+  WorkerFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${AppName}-worker'
+      Runtime: python3.12
+      Handler: worker.handler
+      Timeout: 120
+      MemorySize: 512
+      Role: !GetAtt WorkerRole.Arn
+      LoggingConfig: {LogGroup: !Ref WorkerLogGroup}
+      Code:
+        S3Bucket: !If [UseCodeBucket, !Ref CodeS3Bucket, !Ref DeployBucket]
+        S3Key: !If [UseCodeBucket, !Ref CodeS3Key, !GetAtt BootstrapInvocation.Key]
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref Table
+          RAW_BUCKET: !Ref RawBucket
+          MODEL_ID: !Ref ModelId
+          QUEUE_URL: !Ref JobQueue
+          MONTHLY_JOB_LIMIT: !Ref MonthlyJobLimit
+
+  WorkerQueueMapping:
+    Type: AWS::Lambda::EventSourceMapping
+    Properties:
+      FunctionName: !Ref WorkerFunction
+      EventSourceArn: !GetAtt JobQueue.Arn
+      BatchSize: 5
+      FunctionResponseTypes: [ReportBatchItemFailures]
+
+  SetupLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    Properties: {LogGroupName: !Sub '/aws/lambda/${AppName}-setup', RetentionInDays: 14}
+
+  SetupFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${AppName}-setup'
+      Runtime: python3.12
+      Handler: setup.handler
+      Timeout: 300
+      MemorySize: 256
+      Role: !GetAtt SetupRole.Arn
+      LoggingConfig: {LogGroup: !Ref SetupLogGroup}
+      Code:
+        S3Bucket: !If [UseCodeBucket, !Ref CodeS3Bucket, !Ref DeployBucket]
+        S3Key: !If [UseCodeBucket, !Ref CodeS3Key, !GetAtt BootstrapInvocation.Key]
+
+  # Runs last on create and first on delete: activates / deactivates the mail rule set
+  # and empties the buckets so that the stack deletes cleanly.
+  SetupInvocation:
+    Type: Custom::Setup
+    DependsOn: [RawBucketPolicy, WorkerQueueMapping]
+    Properties:
+      ServiceToken: !GetAtt SetupFunction.Arn
+      RuleSetName: !If [HasMail, !Ref MailRuleSet, '']
+      MailRule: !If [HasMail, !Ref MailRule, '']
+      Buckets: [!Ref RawBucket, !Ref DeployBucket]
+
+  # ---------------------------------------------------------------- HTTP API
+  HttpApi:
+    Type: AWS::ApiGatewayV2::Api
+    Properties:
+      Name: !Sub '${AppName}-api'
+      ProtocolType: HTTP
+
+  HttpApiAuthorizer:
+    Type: AWS::ApiGatewayV2::Authorizer
+    Properties:
+      ApiId: !Ref HttpApi
+      Name: cognito
+      AuthorizerType: JWT
+      IdentitySource: ['$request.header.Authorization']
+      JwtConfiguration:
+        Audience: [!Ref UserPoolClient]
+        Issuer: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPool}'
+
+  HttpApiIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref HttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationUri: !GetAtt ApiFunction.Arn
+      PayloadFormatVersion: '2.0'
+
+  RouteInfo:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: GET /info
+      Target: !Sub 'integrations/${HttpApiIntegration}'
+
+  RouteAuth:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: POST /auth/{proxy+}
+      Target: !Sub 'integrations/${HttpApiIntegration}'
+
+  RoutePrivate:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref HttpApi
+      RouteKey: ANY /{proxy+}
+      AuthorizationType: JWT
+      AuthorizerId: !Ref HttpApiAuthorizer
+      Target: !Sub 'integrations/${HttpApiIntegration}'
+
+  HttpApiStage:
+    Type: AWS::ApiGatewayV2::Stage
+    Properties:
+      ApiId: !Ref HttpApi
+      StageName: v1
+      AutoDeploy: true
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 50
+        ThrottlingRateLimit: 20
+
+  ApiInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ApiFunction
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${HttpApi}/*'
+
+  # ---------------------------------------------------------------- mail (optional)
+  MailZone:
+    Type: AWS::Route53::HostedZone
+    Condition: HasMail
+    Properties:
+      Name: !Ref MailSubdomain
+      HostedZoneConfig: {Comment: !Sub 'DailyMoneyFlow mail for stack ${AWS::StackName}'}
+
+  MailMx:
+    Type: AWS::Route53::RecordSet
+    Condition: HasMail
+    Properties:
+      HostedZoneId: !Ref MailZone
+      Name: !Ref MailSubdomain
+      Type: MX
+      TTL: '300'
+      ResourceRecords: [!Sub '10 inbound-smtp.${AWS::Region}.amazonaws.com']
+
+  MailIdentity:
+    Type: AWS::SES::EmailIdentity
+    Condition: HasMail
+    DependsOn: MailZone
+    Properties:
+      EmailIdentity: !Ref MailSubdomain
+      DkimSigningAttributes: {NextSigningKeyLength: RSA_2048_BIT}
+
+  MailDkim1:
+    Type: AWS::Route53::RecordSet
+    Condition: HasMail
+    Properties:
+      HostedZoneId: !Ref MailZone
+      Name: !GetAtt MailIdentity.DkimDNSTokenName1
+      Type: CNAME
+      TTL: '300'
+      ResourceRecords: [!GetAtt MailIdentity.DkimDNSTokenValue1]
+
+  MailDkim2:
+    Type: AWS::Route53::RecordSet
+    Condition: HasMail
+    Properties:
+      HostedZoneId: !Ref MailZone
+      Name: !GetAtt MailIdentity.DkimDNSTokenName2
+      Type: CNAME
+      TTL: '300'
+      ResourceRecords: [!GetAtt MailIdentity.DkimDNSTokenValue2]
+
+  MailDkim3:
+    Type: AWS::Route53::RecordSet
+    Condition: HasMail
+    Properties:
+      HostedZoneId: !Ref MailZone
+      Name: !GetAtt MailIdentity.DkimDNSTokenName3
+      Type: CNAME
+      TTL: '300'
+      ResourceRecords: [!GetAtt MailIdentity.DkimDNSTokenValue3]
+
+  MailLogGroup:
+    Type: AWS::Logs::LogGroup
+    Condition: HasMail
+    DeletionPolicy: Delete
+    Properties: {LogGroupName: !Sub '/aws/lambda/${AppName}-mail', RetentionInDays: 14}
+
+  MailFunction:
+    Type: AWS::Lambda::Function
+    Condition: HasMail
+    Properties:
+      FunctionName: !Sub '${AppName}-mail'
+      Runtime: python3.12
+      Handler: worker.mail_handler
+      Timeout: 15
+      MemorySize: 128
+      Role: !GetAtt WorkerRole.Arn
+      LoggingConfig: {LogGroup: !Ref MailLogGroup}
+      Code:
+        S3Bucket: !If [UseCodeBucket, !Ref CodeS3Bucket, !Ref DeployBucket]
+        S3Key: !If [UseCodeBucket, !Ref CodeS3Key, !GetAtt BootstrapInvocation.Key]
+      Environment:
+        Variables:
+          QUEUE_URL: !Ref JobQueue
+          TABLE_NAME: !Ref Table
+          RAW_BUCKET: !Ref RawBucket
+
+  MailInvokePermission:
+    Type: AWS::Lambda::Permission
+    Condition: HasMail
+    Properties:
+      FunctionName: !Ref MailFunction
+      Action: lambda:InvokeFunction
+      Principal: ses.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+
+  MailRuleSet:
+    Type: AWS::SES::ReceiptRuleSet
+    Condition: HasMail
+    Properties:
+      RuleSetName: !Sub '${AppName}-mail'
+
+  MailRule:
+    Type: AWS::SES::ReceiptRule
+    Condition: HasMail
+    DependsOn: [RawBucketPolicy, MailInvokePermission, MailZone]
+    Properties:
+      RuleSetName: !Ref MailRuleSet
+      Rule:
+        Name: !Sub '${AppName}-store-and-process'
+        Enabled: true
+        ScanEnabled: true
+        TlsPolicy: Require
+        Recipients:
+          - !Ref MailSubdomain
+        Actions:
+          - S3Action:
+              BucketName: !Ref RawBucket
+              ObjectKeyPrefix: mail/
+          - LambdaAction:
+              FunctionArn: !GetAtt MailFunction.Arn
+              InvocationType: Event
+
+Outputs:
+  ApiEndpoint:
+    Description: Enter this URL in the app
+    Value: !Sub 'https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com/v1'
+  UserPoolId:
+    Value: !Ref UserPool
+  UserPoolClientId:
+    Value: !Ref UserPoolClient
+  RawBucketName:
+    Value: !Ref RawBucket
+  TableName:
+    Value: !Ref Table
+  MailDomain:
+    Condition: HasMail
+    Description: Each user gets an address under this domain
+    Value: !Ref MailSubdomain
+  MailNameServers:
+    Condition: HasMail
+    Description: Add an NS record for MailDomain pointing to these name servers at the DNS provider of its parent domain
+    Value: !Join [', ', !GetAtt MailZone.NameServers]

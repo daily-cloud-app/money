@@ -21,7 +21,6 @@ You run them in **your own cloud account**. The developer operates no server and
 You are not limited to these providers — any server that implements the [API specification](API.md) will work with the app.
 
 - [**AWS**](aws/README.md)
-
 - **GCP** — Coming soon
 - **Azure** — Coming soon
 
@@ -56,7 +55,6 @@ Daily Money Flow アプリ用のバックエンド実装サンプルです。
 [API 仕様](API.md) に準拠するサーバーであれば、これらのプロバイダーに限りません。
 
 - [**AWS**](aws/README.md)
-
 - **GCP** — Coming soon
 - **Azure** — Coming soon
 

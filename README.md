@@ -22,7 +22,8 @@ You are not limited to these providers — any server that implements the [API s
 
 - [**AWS**](aws/README.md)
 
-Other providers (GCP, Azure) are not available yet.
+- **GCP** — Coming soon
+- **Azure** — Coming soon
 
 ### Service Comparison
 
@@ -56,7 +57,8 @@ Daily Money Flow アプリ用のバックエンド実装サンプルです。
 
 - [**AWS**](aws/README.md)
 
-GCP、Azure は未対応です。
+- **GCP** — Coming soon
+- **Azure** — Coming soon
 
 ### サービス比較
 

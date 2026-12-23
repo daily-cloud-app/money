@@ -256,7 +256,8 @@ Resources:
         ZipFile: |
           # Downloads the Lambda sources (pinned URL) and stores them as lambda.zip.
           import io, urllib.request, zipfile
-          import boto3, cfnresponse
+          import boto3
+          import cfnresponse
           FILES = ['common.py', 'api.py', 'worker.py', 'setup.py']
           def handler(event, context):
               p = event['ResourceProperties']

@@ -33,7 +33,7 @@ You are not limited to these providers — any server that implements the [API s
 | Database | DynamoDB |
 | File Storage | S3 |
 | Auth | Cognito |
-| AI | Amazon Bedrock (Claude Haiku) |
+| AI | Amazon Bedrock (Claude Sonnet) |
 | Mail receiving (optional) | SES |
 | IaC | CloudFormation |
 
@@ -67,6 +67,6 @@ Daily Money Flow アプリ用のバックエンド実装サンプルです。
 | データベース | DynamoDB |
 | ファイルストレージ | S3 |
 | 認証 | Cognito |
-| AI | Amazon Bedrock (Claude Haiku) |
+| AI | Amazon Bedrock (Claude Sonnet) |
 | メール受信（任意） | SES |
 | IaC | CloudFormation |

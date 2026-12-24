@@ -51,7 +51,11 @@ PROMPT = """あなたは家計簿アプリの取り込み担当です。渡さ�
 - 読み取れない値は推測せず null にする。金額が読めない明細は amount を null にする。
 - 明細の一覧なら items に全件入れる。残高の画面なら balance を入れる。レシートなら receipt と、合計の支出1件を items に入れる。
 - 広告やお知らせなど、お金の動きがないものは kind を none にする。
-- 年が書かれていない日付は {today} に近い年として補う。"""
+- 年が書かれていない日付は {today} に近い年として補う。
+- 年は印字された数字を1桁ずつ確認する(今日は {today})。今日から1年以上離れる年は読み間違いの可能性が高いので、もう一度確認する。
+- レシートの金額は、支払うべき「合計」(税込)を使う。お預り・お釣り・小計・内税額・ポイント・クーポンの数字は使わない。
+- レシートの店名は、店舗名の行(ロゴ・「○○店」)を使う。キャッチコピーや運営会社名は使わない。
+- レシートの品名は、印字どおりに書き写す。読めない文字は推測で補わない。"""
 
 
 def handler(event, context):
@@ -230,6 +234,15 @@ def _similar(a, b):
     return a in b or b in a or SequenceMatcher(None, a, b).ratio() >= 0.5
 
 
+def _date_is_odd(day):
+    """True when the date is more than a year in the past or a month in the future."""
+    try:
+        gap = (datetime.fromisoformat(day).date() - datetime.now(JST).date()).days
+    except ValueError:
+        return True
+    return gap < -366 or gap > 31
+
+
 def _slug(s):
     return 'acct-' + base64.urlsafe_b64encode((s or '').strip().encode()).decode().rstrip('=')[:40]
 
@@ -280,8 +293,14 @@ def merge(sub, source, out, fallback_day, force_review=False, note=''):
             ids.append(same['sk'][4:])
             continue
         tid = new_id()
+        odd_date = _date_is_odd(day)
+        receipt_total = receipt.get('total') if receipt and isinstance(receipt.get('total'), int) else None
         if amount is None:
             state, reason = 'draft', '金額が読み取れませんでした'
+        elif odd_date:
+            state, reason = 'review', '日付が今日から離れています。読み取りを確認してください'
+        elif source == 'receipt' and receipt_total is not None and abs(receipt_total) != abs(amount):
+            state, reason = 'review', 'レシートの合計と金額が一致しません。確認してください'
         elif same:
             state, reason = 'review', '同じ金額の取引があります。同じ買い物かを確認してください'
         elif force_review:

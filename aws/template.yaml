@@ -22,10 +22,11 @@ Parameters:
     Description: Prefix of resource names (lowercase letters, digits and hyphens)
   ModelId:
     Type: String
-    Default: jp.anthropic.claude-haiku-4-5-20251001-v1:0
+    Default: jp.anthropic.claude-sonnet-4-6
     Description: >-
       Bedrock model or inference profile used for extraction. The default "jp." profile keeps
-      processing inside Japan (Tokyo / Osaka).
+      processing inside Japan (Tokyo / Osaka). Sonnet reads receipts much more accurately than
+      Haiku (jp.anthropic.claude-haiku-4-5-20251001-v1:0) at about three times the unit price.
   MonthlyJobLimit:
     Type: Number
     Default: 0

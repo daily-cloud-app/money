@@ -4,6 +4,7 @@ import os
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 
 import boto3
 
@@ -41,11 +42,18 @@ def month_key(dt=None):
     return (dt or datetime.now(JST)).strftime('%Y%m')
 
 
+def _json_default(o):
+    """DynamoDB returns numbers as Decimal; whole numbers become int, others float."""
+    if isinstance(o, Decimal):
+        return int(o) if o == o.to_integral_value() else float(o)
+    raise TypeError(f'Object of type {o.__class__.__name__} is not JSON serializable')
+
+
 def response(status, body):
     return {
         'statusCode': status,
         'headers': {'Content-Type': 'application/json; charset=utf-8'},
-        'body': json.dumps(body, ensure_ascii=False),
+        'body': json.dumps(body, ensure_ascii=False, default=_json_default),
     }
 
 

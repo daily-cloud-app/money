@@ -12,7 +12,7 @@ An optional cloud backend for Daily Money Flow. It turns data you hand over (scr
 > Requires an AWS account ([create free](https://aws.amazon.com/free/))
 
 > [!NOTE]
-> Deploy in **Tokyo (`ap-northeast-1`) or Osaka (`ap-northeast-3`)**. The default AI model is the `jp.` inference profile of Claude Haiku 4.5 on Amazon Bedrock, which keeps processing inside Japan. Make sure the model can be used in your account (Bedrock console → Model access).
+> Deploy in **Tokyo (`ap-northeast-1`) or Osaka (`ap-northeast-3`)**. The default AI model is the `jp.` inference profile of Claude Sonnet 4.6 on Amazon Bedrock, which keeps processing inside Japan. Make sure the model can be used in your account (Bedrock console → Model access).
 
 ### Quick Start
 
@@ -42,7 +42,7 @@ You can also deploy via the Console GUI — upload `template.yaml` and fill in p
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | AppName | `dmf` | Prefix for all resource names. Only one stack per name in a region |
-| ModelId | `jp.anthropic.claude-haiku-4-5-20251001-v1:0` | Bedrock model or inference profile used for extraction |
+| ModelId | `jp.anthropic.claude-sonnet-4-6` | Bedrock model or inference profile used for extraction. `jp.anthropic.claude-haiku-4-5-20251001-v1:0` is cheaper (about one third) but misread amounts and dates on real receipts in our tests |
 | MonthlyJobLimit | `0` | Maximum AI jobs per user per month (0 = unlimited) |
 | MailSubdomain | (empty) | Optional. A (sub)domain you own, for receiving forwarded mail. Empty = no mail receiving |
 | SourceBaseUrl | this repository's `aws/lambda` | Where the deploy step fetches the Lambda code from |
@@ -87,7 +87,7 @@ If you delegated `MailSubdomain`, also remove the NS record you added at the par
 App → API Gateway (HTTP API, Cognito JWT) → Lambda (api) ── DynamoDB
         │                                        └─ S3 presigned URL
         └─ upload → S3 (users/…) ─┐
-                                  ├→ SQS → Lambda (worker) → Bedrock (Claude Haiku) → DynamoDB
+                                  ├→ SQS → Lambda (worker) → Bedrock (Claude Sonnet) → DynamoDB
 Forwarded mail → SES → S3 (mail/…) → Lambda (mail) ─┘
 ```
 
@@ -99,7 +99,7 @@ Forwarded mail → SES → S3 (mail/…) → Lambda (mail) ─┘
 
 ### Cost Estimate
 
-All services are pay-per-use. The main cost is AI (Bedrock) usage per processed input. API Gateway, Lambda, DynamoDB, SQS and Cognito typically stay within the free tier for personal use. As a rough guide, expect about 100–250 JPY per user per month at normal use. These are estimates only; set `MonthlyJobLimit` to cap usage, and monitor your billing dashboard.
+All services are pay-per-use. The main cost is AI (Bedrock) usage per processed input. API Gateway, Lambda, DynamoDB, SQS and Cognito typically stay within the free tier for personal use. As a rough guide, expect about 100–250 JPY per user per month at normal use with Haiku; the default Sonnet costs about three times as much per input. These are estimates only; set `MonthlyJobLimit` to cap usage, and monitor your billing dashboard.
 
 ### Notes and Limitations
 
@@ -128,7 +128,7 @@ Daily Money Flow 用の任意のクラウドバックエンドです。ご自身
 > AWS アカウントが必要です（[無料で作成](https://aws.amazon.com/free/)）
 
 > [!NOTE]
-> **東京（`ap-northeast-1`）または大阪（`ap-northeast-3`）** にデプロイしてください。既定の AI モデルは Amazon Bedrock の Claude Haiku 4.5 の `jp.` 推論プロファイルで、処理が日本国内に収まります。お使いのアカウントでモデルが利用できることを確認してください（Bedrock コンソール → モデルアクセス）。
+> **東京（`ap-northeast-1`）または大阪（`ap-northeast-3`）** にデプロイしてください。既定の AI モデルは Amazon Bedrock の Claude Sonnet 4.6 の `jp.` 推論プロファイルで、処理が日本国内に収まります。お使いのアカウントでモデルが利用できることを確認してください（Bedrock コンソール → モデルアクセス）。
 
 ### クイックスタート
 
@@ -158,7 +158,7 @@ GUI でデプロイする場合は、コンソールから `template.yaml` を�
 | パラメータ | デフォルト | 説明 |
 |-----------|-----------|------|
 | AppName | `dmf` | リソース名のプレフィックス。同じリージョンでは名前ごとに 1 スタックのみ |
-| ModelId | `jp.anthropic.claude-haiku-4-5-20251001-v1:0` | 抽出に使う Bedrock のモデルまたは推論プロファイル |
+| ModelId | `jp.anthropic.claude-sonnet-4-6` | 抽出に使う Bedrock のモデルまたは推論プロファイル。`jp.anthropic.claude-haiku-4-5-20251001-v1:0` は費用が約3分の1ですが、実際のレシートで金額や日付を読み誤ることがありました |
 | MonthlyJobLimit | `0` | 1 人あたり月の AI 処理件数の上限（0 = 無制限） |
 | MailSubdomain | （空） | 任意。メール受信に使う、ご自身が管理するドメイン（サブドメイン）。空ならメール受信なし |
 | SourceBaseUrl | このリポジトリの `aws/lambda` | デプロイ時に Lambda コードを取得する場所 |
@@ -203,7 +203,7 @@ aws cloudformation delete-stack --stack-name daily-money-flow
 アプリ → API Gateway (HTTP API, Cognito JWT) → Lambda (api) ── DynamoDB
           │                                        └─ S3 署名付き URL
           └─ アップロード → S3 (users/…) ─┐
-                                          ├→ SQS → Lambda (worker) → Bedrock (Claude Haiku) → DynamoDB
+                                          ├→ SQS → Lambda (worker) → Bedrock (Claude Sonnet) → DynamoDB
 転送メール → SES → S3 (mail/…) → Lambda (mail) ─┘
 ```
 
@@ -215,7 +215,7 @@ aws cloudformation delete-stack --stack-name daily-money-flow
 
 ### 費用の目安
 
-すべて従量課金です。主な費用は、1 件処理するごとの AI（Bedrock）の利用料です。API Gateway、Lambda、DynamoDB、SQS、Cognito は、個人利用なら通常は無料枠に収まります。目安として、通常の利用で 1 人あたり月 100〜250 円程度です。あくまで目安であり、`MonthlyJobLimit` で上限を設け、請求の監視を行ってください。
+すべて従量課金です。主な費用は、1 件処理するごとの AI（Bedrock）の利用料です。API Gateway、Lambda、DynamoDB、SQS、Cognito は、個人利用なら通常は無料枠に収まります。目安として、Haiku なら通常の利用で 1 人あたり月 100〜250 円程度です。既定の Sonnet は 1 件あたりの単価が約3倍です。あくまで目安であり、`MonthlyJobLimit` で上限を設け、請求の監視を行ってください。
 
 ### 注意と制限
 

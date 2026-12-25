@@ -42,7 +42,7 @@ Parameters:
       to the name servers in the MailNameServers output. Leave empty to deploy without mail receiving.
   SourceBaseUrl:
     Type: String
-    Default: 'https://raw.githubusercontent.com/daily-cloud-app/money/07efd733a77a494019e079377a8861e8c0847102/aws/lambda'
+    Default: 'https://raw.githubusercontent.com/daily-cloud-app/money/1cbbada8477e8290bb903538b088b4787a2592ac/aws/lambda'
     Description: >-
       Base URL (pinned to a commit) that serves common.py, api.py, worker.py and setup.py.
       Used when CodeS3Bucket is empty.

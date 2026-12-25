@@ -276,7 +276,7 @@ def merge(sub, source, out, fallback_day, force_review=False, note=''):
                 if e['sk'] in used or int(e.get('amount') or 0) != amount:
                     continue
                 gap = abs((datetime.fromisoformat(e['date']) - datetime.fromisoformat(day)).days)
-                if gap <= 2:
+                if gap <= 1:
                     same = e if _similar(e.get('merchant'), merchant) or not merchant else (same or {'_maybe': e})
                     if '_maybe' not in same:
                         break

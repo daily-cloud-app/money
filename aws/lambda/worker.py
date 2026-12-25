@@ -51,7 +51,7 @@ PROMPT = """あなたは家計簿アプリの取り込み担当です。渡さ�
 - 読み取れない値は推測せず null にする。金額が読めない明細は amount を null にする。
 - 明細の一覧なら items に全件入れる。残高の画面なら balance を入れる。レシートなら receipt と、合計の支出1件を items に入れる。
 - 広告やお知らせなど、お金の動きがないものは kind を none にする。
-- 年が書かれていない日付は {today} に近い年として補う。
+- 年が書かれていない日付(「12/23」など)は、画面のどこかに年(「2026年12月分」など)があればその年を使う。なければ、今日({today})を超えない最も近い日付になる年を使う(今日が12月なら、12月の日付は今年)。
 - 年は印字された数字を1桁ずつ確認する(今日は {today})。今日から1年以上離れる年は読み間違いの可能性が高いので、もう一度確認する。
 - レシートの金額は、支払うべき「合計」(税込)を使う。お預り・お釣り・小計・内税額・ポイント・クーポンの数字は使わない。
 - レシートの店名は、店舗名の行(ロゴ・「○○店」)を使う。キャッチコピーや運営会社名は使わない。
@@ -260,6 +260,11 @@ def merge(sub, source, out, fallback_day, force_review=False, note=''):
                 if i.get('state') != 'discarded']
     receipt = out.get('receipt') if isinstance(out.get('receipt'), dict) else None
     ids = []
+    # One stored row matches at most one row of this input, and rows created while
+    # processing this input are never matched again. Two identical rows of one
+    # statement (same day, amount and name) are two transactions, while uploading
+    # the same statement again still lands on the rows stored the first time.
+    used = set()
     for it in out.get('items') or []:
         amount = it.get('amount') if isinstance(it.get('amount'), int) else None
         day = it.get('date') if isinstance(it.get('date'), str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}', it['date']) else fallback_day
@@ -268,7 +273,7 @@ def merge(sub, source, out, fallback_day, force_review=False, note=''):
         same = None
         if amount is not None:
             for e in existing:
-                if int(e.get('amount') or 0) != amount:
+                if e['sk'] in used or int(e.get('amount') or 0) != amount:
                     continue
                 gap = abs((datetime.fromisoformat(e['date']) - datetime.fromisoformat(day)).days)
                 if gap <= 2:
@@ -290,6 +295,7 @@ def merge(sub, source, out, fallback_day, force_review=False, note=''):
                               ExpressionAttributeNames={'#st': 'state'}, ExpressionAttributeValues=vals)
             else:
                 t.update_item(Key={'pk': pk, 'sk': same['sk']}, UpdateExpression=upd, ExpressionAttributeValues=vals)
+            used.add(same['sk'])
             ids.append(same['sk'][4:])
             continue
         tid = new_id()
@@ -325,5 +331,6 @@ def merge(sub, source, out, fallback_day, force_review=False, note=''):
                                       'quantity': int(x.get('quantity') or 1)} for x in receipt.get('items') or []][:100]
         t.put_item(Item={k: v for k, v in item.items() if v is not None})
         existing.append(item)
+        used.add(item['sk'])
         ids.append(tid)
     return ids

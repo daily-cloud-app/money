@@ -7,49 +7,58 @@
 
 ## English
 
-Last updated: December 16, 2026
+Last updated: December 26, 2026
 
 ### 1. Introduction
 
-Daily Money Flow ("the App") is a personal finance application for managing assets, a household ledger, balance forecasts, and scheduled payments.
+Daily Money Flow ("the App") is a personal finance application for managing assets, a household ledger, scheduled payments and refunds, and balances.
 
-The data you enter is stored only on your device. The App uses no advertising SDKs, no analytics SDKs, and no crash reporting SDKs. The developer does not operate any server for the App and does not collect your data.
+The data you enter is stored on your device. The App uses no advertising SDKs, no analytics SDKs, and no crash reporting SDKs. The developer does not operate any server for the App and does not collect your data.
 
-Some features (Sync, Receipt scanning, and Ask AI) are **optional and disabled until you configure them**. They communicate only with the endpoint (URL) that **you** enter in Settings. Nothing is sent until you set a URL.
+By default (the built-in **Guest** account) the App works entirely on your device and communicates with no one. Optionally, you can register the URL of a cloud endpoint that **you or your administrator prepared**, create an account on it, and sync. Nothing is sent anywhere until you register such a URL.
 
 ### 2. Information We Collect
 
-The developer does not collect any information. The App handles the following information on your device.
+The developer does not collect any information. The App handles the following information.
 
 #### Information Stored on Device
 
 | Data | Purpose |
 |------|---------|
-| Accounts (name, type, balance, balance date/time) | Asset overview and balance forecast |
-| Transactions (date, description, amount, category, source) | Household ledger |
-| Scheduled payments and refunds (counterparty, amount, due date, account, memo, optional document image) | Payment management, notifications, forecast |
-| Recurring rules (frequency, amount, start/end date, holiday adjustment) | Recurring income and expenses |
-| Receipts (merchant, date, total, line items, optional image) | Linking receipts to ledger entries |
+| Accounts (name, type, balance, balance date/time) and holdings | Asset overview |
+| Transactions (date, description, amount, category, payment method, source) | Household ledger |
+| Scheduled payments and refunds (counterparty, amount, due date, account, memo) | Scheduling, notifications, balance forecast |
+| Recurring income/expense rules and recurring transfers | Recurring items |
+| Transfers, deposits and bank transfers between accounts | Account balances |
+| Receipts you enter (merchant, date, total, line items, and a reference to the image file if you attached one) | Linking receipts to ledger entries |
 | Imported CSV rows | Ledger entries (the CSV file itself is not kept by the App) |
-| Settings (API URLs, sync on/off and interval, last sync time and result) | App configuration |
-| Authentication tokens (optional) | Authenticating to the endpoints you configure |
+| App settings (endpoint URL, display name and color of each account, sync state and last sync time) | App configuration |
+| Sign-in tokens, if you sign in to an endpoint | Authenticating to that endpoint |
 
-All local data is stored in the app's private storage area on the device. Authentication tokens are stored in the platform secure storage. Uninstalling the App removes this data from your device. Depending on your device settings, the Android system backup may include app data in your own Google account backup; this is controlled by the operating system and your Google account, not by the developer.
+All data is stored in a SQLite database in the app's private storage area on the device. The Guest account and each signed-in account have separate databases. Sign-in tokens are stored in the Android secure storage (Keystore-backed). Uninstalling the App removes this data from your device. Depending on your device settings, the Android system backup may include app data in your own Google account backup; this is controlled by the operating system and your Google account, not by the developer.
 
-#### Information Sent by Optional Features
+#### Information Sent to Your Cloud Endpoint (Optional)
 
-These features send data **only to the URL you entered**. The endpoint is prepared and managed by you (or a party you choose). The developer does not receive this data.
+This happens **only if you register an endpoint URL** (Settings) and sign in. The endpoint is prepared and managed by you or your administrator. The developer does not receive this data.
 
-| Data | Feature | Destination |
-|------|---------|-------------|
-| Authentication token (if you set one) | Sync / Receipt scanning / Ask AI | Only the endpoint it was set for |
-| Receipt image (JPEG or PNG, up to 5 MiB) | Receipt scanning | The Receipt API URL you set |
-| Your question and the summary data needed to answer it (for example account names, balances, forecasts, category totals, or payment lists for the scope you chose) | Ask AI | The Assistant API URL you set |
-| Request for account/transaction updates (a cursor value) | Sync | The Sync API URL you set |
+| Data | When | Destination |
+|------|------|-------------|
+| User name, password, and (only if the endpoint asks for them) email address or phone number; confirmation codes | Sign-up, sign-in, password reset | The endpoint you registered (for example, an endpoint that uses Amazon Cognito) |
+| Access token / refresh token | Every request after sign-in | Only the endpoint it was issued by |
+| Sync cursor (position of the last data received) | Sync | The endpoint you registered |
 
-Answers from Ask AI never change data on your device.
+The App's sync downloads transactions and balances prepared by the endpoint into your device. In the current version, the App does **not** upload the accounts, transactions, schedules or other data stored on your device to the endpoint.
 
-### 3. Information We Do Not Collect
+**The administrator of the endpoint can view the data stored on that endpoint.** The App shows a notice about this when the endpoint says so. Register only endpoints you trust.
+
+### 3. Features Not Yet Available
+
+- **AI reading of receipts, screenshots, notifications and forwarded email.** The cloud side is designed to organize such inputs with generative AI, but the App does not yet send receipt images, screenshots, notifications or email to any endpoint. The receipt screen currently supports manual entry only. The App does not read your notifications or email.
+- **Ask AI.** The code exists, but there is currently no screen or setting that lets you use it, so no questions or financial summaries are sent.
+
+If these features are added to the App, this policy will be updated before they are released.
+
+### 4. Information We Do Not Collect
 
 - Location (GPS)
 - Contacts
@@ -63,46 +72,39 @@ Answers from Ask AI never change data on your device.
 
 No analytics SDK (Firebase Analytics, Google Analytics, etc.), advertising SDK, or crash reporting SDK is included.
 
-### 4. Payment Reminders (Notifications)
+### 5. Payment Reminders (Notifications)
 
 The App uses on-device local notifications to remind you of payment and refund due dates (the day before and on the due day, at 9:00 Japan time). Notification content is never sent to any external server. On Android 13 and later, notification permission is required to show notifications; all other features remain available if you decline it.
 
-### 5. Sync (Optional)
+### 6. Sync (Optional)
 
-When you set a Sync API URL and turn on automatic sync, the App periodically requests updates from that URL in the background (every 1 to 24 hours, only when a network is available) and stores the response on your device. You can turn this off at any time in Settings. Changing the Sync URL starts a new connection; data from a previous connection is not mixed into the new one.
-
-### 6. Receipt Scanning and Ask AI (Optional)
-
-- **Receipt scanning**: Only the image you choose is sent to the Receipt API URL you set. You can edit the result before saving. If no URL is set, the App guides you to Settings and you can still enter receipts manually.
-- **Ask AI**: Only your question and the aggregated data needed to answer it are sent to the Assistant API URL you set. If no URL is set, the App guides you to Settings.
-
-The App accepts only HTTPS URLs in release builds. What the endpoint does with the data you send (for example, forwarding it to an AI service) is determined by the endpoint operator, so please review the policy of any service you connect.
+After you register an endpoint URL and sign in, the App requests updates from that endpoint when you sign in and when you tap the sync action in the App, and stores the response on your device. A background sync job is included in the App, but it has no setting to turn it on in the current version. Each signed-in account keeps its own sync position, and data from one account is not mixed into another.
 
 ### 7. Permissions
 
 | Permission | Purpose |
 |------------|---------|
-| `INTERNET` | Communication with the endpoints you configure |
+| `INTERNET` | Communication with the endpoint you registered (only when you use one) |
 | `POST_NOTIFICATIONS` (Android 13+) | Show payment reminder notifications |
-| `RECEIVE_BOOT_COMPLETED` | Reschedule reminders and background sync after device restart |
+| `RECEIVE_BOOT_COMPLETED` | Restore scheduled reminders and background jobs after the device restarts |
 
-The App does not request access to location, contacts, or microphone. Images and CSV files are selected by you through the Android system picker or camera app.
+The App does not request access to location, contacts, or microphone. Images and CSV files are selected by you through the Android system picker or camera app. The App accepts only HTTPS endpoint URLs in release builds.
 
 ### 8. Third-Party Sharing
 
-The App does not provide, sell, or share user data with third parties for advertising or marketing. The App has no developer-operated backend.
+The App does not provide, sell, or share user data with third parties for advertising or marketing. The App has no developer-operated backend. The App itself does not send data to anyone other than the endpoint you register. What an endpoint does with data it holds is determined by its operator, so please review the policy of any endpoint you use.
 
 ### 9. Data Deletion
 
-- **Delete all data**: Use "Delete all data" in Settings to remove accounts, transactions, schedules, rules, receipts, and sync state from the device.
+- **Delete all data**: Use "Delete all data" in Settings to remove accounts, transactions, schedules, rules, receipts and sync state of the currently selected account from the device.
 - **Uninstall**: Uninstalling the App removes all on-device data.
-- **Authentication tokens**: Clear the token field in Settings to remove it from secure storage.
-- **Data held by your endpoints**: Deleting data on the endpoints you configure is up to the operator of those endpoints.
+- **Sign-in tokens and cloud accounts**: Logging out, or resetting the endpoint in Settings, removes the sign-in tokens. Resetting the endpoint also removes the signed-in accounts and their data from the device. Guest data stays.
+- **Data held by your endpoint**: Deleting data on the endpoint (including your cloud account) is up to the operator of that endpoint.
 
 ### 10. Security
 
 - Release builds communicate only over HTTPS (TLS)
-- Authentication tokens are stored in secure storage and sent only to the endpoint they were set for
+- Sign-in tokens are stored in secure storage and sent only to the endpoint that issued them
 - Local data is stored in the app's private storage area on the device
 
 ### 11. Children
@@ -125,49 +127,58 @@ This policy may be updated as needed. Significant changes will be communicated t
 
 ## 日本語
 
-最終更新日: 2026年12月16日
+最終更新日: 2026年12月26日
 
 ### 1. はじめに
 
-Daily Money Flow（以下「本アプリ」）は、資産・家計簿・残高予測・支払い予定を管理するための家計管理アプリケーションです。
+Daily Money Flow（以下「本アプリ」）は、資産・家計簿・支払いや返金の予定・残高を管理するための家計管理アプリケーションです。
 
-入力したデータは端末内にのみ保存されます。本アプリは広告 SDK、アナリティクス SDK、クラッシュレポート SDK を一切使用しません。開発者は本アプリのためのサーバーを運用しておらず、利用者のデータを収集しません。
+入力したデータは端末内に保存されます。本アプリは広告 SDK、アナリティクス SDK、クラッシュレポート SDK を一切使用しません。開発者は本アプリのためのサーバーを運用しておらず、利用者のデータを収集しません。
 
-一部の機能（同期、レシート読み取り、AIに聞く）は**任意であり、設定するまで動作しません**。これらは、利用者が設定画面で入力した接続先（URL）とのみ通信します。URL を設定するまで、何も送信されません。
+初期状態（内蔵の**ゲスト**アカウント）では、本アプリは端末内だけで動作し、どこにも通信しません。任意で、**利用者ご自身（または管理者）が用意したクラウドのエンドポイント**の URL を登録し、そのエンドポイントにアカウントを作成して同期できます。URL を登録するまで、何も送信されません。
 
 ### 2. 収集する情報
 
-開発者は、いかなる情報も収集しません。本アプリは、端末内で次の情報を取り扱います。
+開発者は、いかなる情報も収集しません。本アプリは次の情報を取り扱います。
 
 #### 端末内に保存する情報
 
 | データ | 目的 |
 |--------|------|
-| 口座（名称、種別、残高、残高の基準日時） | 資産の表示と残高予測 |
-| 取引（日付、内容、金額、カテゴリ、取込元） | 家計簿 |
-| 支払い・返金の予定（相手先、金額、期限、対象口座、メモ、任意の書類画像） | 支払い管理、通知、残高予測 |
-| 繰り返しルール（頻度、金額、開始日・終了日、休日の調整） | 定期的な収入と支出 |
-| レシート（店名、日付、合計、商品の内訳、任意の画像） | レシートと家計簿の紐づけ |
+| 口座（名称、種別、残高、残高の基準日時）と保有銘柄 | 資産の表示 |
+| 取引（日付、内容、金額、カテゴリ、支払い方法、取込元） | 家計簿 |
+| 支払い・返金の予定（相手先、金額、期限、対象口座、メモ） | 予定の管理、通知、残高の予測 |
+| 定期的な収入・支出のルール、定期振替 | 繰り返しの項目 |
+| 口座間の振替・振込・入金 | 口座残高 |
+| 利用者が入力したレシート（店名、日付、合計、商品の内訳、画像を添付した場合は画像ファイルへの参照） | レシートと家計簿の紐づけ |
 | 取り込んだ CSV の行 | 家計簿への登録（CSV ファイル自体は本アプリでは保持しません） |
-| 設定（API の URL、同期のオン/オフと間隔、前回の同期時刻と結果） | アプリの設定 |
-| 認証トークン（任意） | 利用者が設定した接続先への認証 |
+| アプリの設定（エンドポイントの URL、アカウントごとの表示名と色、同期の状態と前回の同期時刻） | アプリの設定 |
+| ログイン用トークン（エンドポイントにログインした場合） | そのエンドポイントへの認証 |
 
-端末内のデータはすべて、アプリの専用領域に保存されます。認証トークンは、プラットフォームのセキュアストレージに保存されます。アンインストールすると、これらのデータは端末から削除されます。端末の設定によっては、Android のシステムバックアップが、利用者自身の Google アカウントのバックアップにアプリのデータを含める場合があります。これは OS と利用者の Google アカウントが管理するもので、開発者は関与しません。
+データはすべて、端末内のアプリ専用領域にある SQLite データベースに保存されます。ゲストとログイン済みの各アカウントは、別々のデータベースを使います。ログイン用トークンは、Android のセキュアストレージ（Keystore）に保存されます。アンインストールすると、これらのデータは端末から削除されます。端末の設定によっては、Android のシステムバックアップが、利用者自身の Google アカウントのバックアップにアプリのデータを含める場合があります。これは OS と利用者の Google アカウントが管理するもので、開発者は関与しません。
 
-#### 任意の機能で送信する情報
+#### クラウドのエンドポイントへ送信する情報（任意）
 
-これらの機能は、**利用者が入力した URL にのみ**データを送信します。接続先は利用者（または利用者が選んだ相手）が用意・管理するものであり、開発者はこのデータを受け取りません。
+これは、設定で**エンドポイントの URL を登録**してログインした場合にのみ行われます。エンドポイントは、利用者または管理者が用意・管理するものです。開発者はこのデータを受け取りません。
 
-| データ | 機能 | 送信先 |
-|--------|------|--------|
-| 認証トークン（設定した場合） | 同期 / レシート読み取り / AIに聞く | 設定した接続先のみ |
-| レシート画像（JPEG または PNG、5 MiB 以下） | レシート読み取り | 設定したレシート解析 API の URL |
-| 質問と、回答に必要な集計データ（選んだ対象に応じた口座名、残高、予測、カテゴリ別の集計、支払いの一覧など） | AIに聞く | 設定した AI 相談 API の URL |
-| 口座・取引の更新の取得要求（カーソル値） | 同期 | 設定した同期 API の URL |
+| データ | 送信するとき | 送信先 |
+|--------|--------------|--------|
+| ユーザー名、パスワード、（エンドポイントが求める場合のみ）メールアドレスまたは電話番号、確認コード | 新規登録、ログイン、パスワード再設定 | 登録したエンドポイント（たとえば Amazon Cognito を使うエンドポイント） |
+| アクセストークン・リフレッシュトークン | ログイン後の各リクエスト | 発行したエンドポイントのみ |
+| 同期カーソル（最後に受け取ったデータの位置） | 同期 | 登録したエンドポイント |
 
-AIに聞く機能の回答が、端末内のデータを変更することはありません。
+同期では、エンドポイントが用意した取引や残高を端末へ取り込みます。現在のバージョンの本アプリは、端末内の口座・取引・予定などのデータをエンドポイントへ**アップロードしません**。
 
-### 3. 収集しない情報
+**エンドポイントの管理者は、そのエンドポイントに保存されたデータを閲覧できます。** エンドポイントがそのように通知した場合、本アプリはその旨を画面に表示します。信頼できるエンドポイントだけを登録してください。
+
+### 3. まだ利用できない機能
+
+- **レシート・スクリーンショット・通知・転送メールの AI 読み取り。** クラウド側は、これらの入力を生成 AI で整理する設計ですが、本アプリはまだ、レシート画像・スクリーンショット・通知・メールをどのエンドポイントにも送信しません。レシート画面は、現在は手入力のみです。本アプリが通知やメールを読み取ることはありません。
+- **AIに聞く。** コードは含まれていますが、現在は利用できる画面や設定がないため、質問や資産の集計が送信されることはありません。
+
+これらの機能を本アプリに追加する場合は、公開前に本ポリシーを更新します。
+
+### 4. 収集しない情報
 
 - 位置情報（GPS）
 - 連絡先
@@ -181,46 +192,39 @@ AIに聞く機能の回答が、端末内のデータを変更することはあ
 
 アナリティクス SDK（Firebase Analytics、Google Analytics など）、広告 SDK、クラッシュレポート SDK は含まれていません。
 
-### 4. 支払いの通知（リマインダー）
+### 5. 支払いの通知（リマインダー）
 
 本アプリは、支払い・返金の期限（期限の前日と当日の日本時間 9:00）をお知らせするために、端末内のローカル通知を使用します。通知の内容が外部のサーバーに送信されることはありません。Android 13 以降では通知の許可が必要です。許可しない場合でも、他の機能はすべて利用できます。
 
-### 5. 同期（任意）
+### 6. 同期（任意）
 
-同期 API の URL を設定し、自動取得をオンにすると、本アプリは、ネットワークが使えるときに、1〜24時間ごとにバックグラウンドでその URL へ更新を要求し、応答を端末内に保存します。設定でいつでもオフにできます。同期 URL を変更すると新しい接続として扱われ、以前の接続のデータが新しい接続に混ざることはありません。
-
-### 6. レシート読み取りとAIに聞く（任意）
-
-- **レシート読み取り**: 利用者が選んだ画像のみを、設定したレシート解析 API の URL に送信します。保存前に結果を編集できます。URL が未設定の場合は設定画面へご案内します。手入力でもレシートを登録できます。
-- **AIに聞く**: 質問と、回答に必要な集計データのみを、設定した AI 相談 API の URL に送信します。URL が未設定の場合は設定画面へご案内します。
-
-リリース版は HTTPS の URL のみを受け付けます。送信したデータを接続先がどう扱うか（たとえば AI サービスへ転送するかどうか）は接続先の運営者が決めますので、接続するサービスのポリシーをご確認ください。
+エンドポイントの URL を登録してログインすると、本アプリは、ログインしたときと、アプリ内の同期操作をしたときに、そのエンドポイントへ更新を要求し、応答を端末内に保存します。本アプリにはバックグラウンド同期の仕組みも含まれていますが、現在のバージョンでは、これをオンにする設定項目はありません。ログイン済みのアカウントごとに同期の位置を別々に持ち、あるアカウントのデータが別のアカウントに混ざることはありません。
 
 ### 7. 権限
 
 | 権限 | 目的 |
 |------|------|
-| `INTERNET` | 利用者が設定した接続先との通信 |
+| `INTERNET` | 登録したエンドポイントとの通信（利用する場合のみ） |
 | `POST_NOTIFICATIONS`（Android 13 以降） | 支払いの通知の表示 |
-| `RECEIVE_BOOT_COMPLETED` | 端末の再起動後に通知とバックグラウンド同期を再設定 |
+| `RECEIVE_BOOT_COMPLETED` | 端末の再起動後に、予約済みの通知とバックグラウンド処理を復元 |
 
-本アプリは、位置情報、連絡先、マイクへのアクセスを要求しません。画像や CSV ファイルは、利用者が Android の標準のピッカーやカメラアプリを通じて選択します。
+本アプリは、位置情報、連絡先、マイクへのアクセスを要求しません。画像や CSV ファイルは、利用者が Android の標準のピッカーやカメラアプリを通じて選択します。リリース版は HTTPS のエンドポイント URL のみを受け付けます。
 
 ### 8. 第三者への提供
 
-本アプリは、広告やマーケティングのために利用者のデータを第三者に提供・販売・共有しません。本アプリには、開発者が運用するバックエンドはありません。
+本アプリは、広告やマーケティングのために利用者のデータを第三者に提供・販売・共有しません。本アプリには、開発者が運用するバックエンドはありません。本アプリ自体が、登録したエンドポイント以外にデータを送信することはありません。エンドポイントが保存したデータをどう扱うかは、その運営者が決めますので、利用するエンドポイントのポリシーをご確認ください。
 
 ### 9. データの削除
 
-- **すべてのデータの削除**: 設定の「すべてのデータを削除」で、口座・取引・予定・ルール・レシート・同期状態を端末から削除できます。
+- **すべてのデータの削除**: 設定の「すべてのデータを削除」で、選択中のアカウントの口座・取引・予定・ルール・レシート・同期状態を端末から削除できます。
 - **アンインストール**: アンインストールすると、端末内のデータがすべて削除されます。
-- **認証トークン**: 設定でトークンの欄を空にすると、セキュアストレージから削除されます。
-- **接続先に保存されたデータ**: 利用者が設定した接続先に保存されたデータの削除は、その接続先の運営者が行います。
+- **ログイン用トークンとクラウドのアカウント**: ログアウトするか、設定でエンドポイントをリセットすると、ログイン用トークンが削除されます。エンドポイントをリセットすると、ログイン済みのアカウントとそのデータも端末から削除されます。ゲストのデータは残ります。
+- **エンドポイントに保存されたデータ**: エンドポイント上のデータ（クラウドのアカウントを含む）の削除は、そのエンドポイントの運営者が行います。
 
 ### 10. セキュリティ
 
 - リリース版は HTTPS（TLS）のみで通信します
-- 認証トークンはセキュアストレージに保存し、設定した接続先にのみ送信します
+- ログイン用トークンはセキュアストレージに保存し、発行したエンドポイントにのみ送信します
 - 端末内のデータは、アプリの専用領域に保存されます
 
 ### 11. 子どもについて

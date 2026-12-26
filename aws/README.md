@@ -16,9 +16,9 @@ An optional cloud backend for Daily Money Flow. It turns data you hand over (scr
 
 ### Quick Start
 
-[![Open in CloudShell](https://img.shields.io/badge/AWS-CloudShell-orange?logo=amazonaws)](https://console.aws.amazon.com/cloudshell/home?region=ap-northeast-3)
+[![Open in CloudShell](https://img.shields.io/badge/AWS-CloudShell-orange?logo=amazonaws)](https://console.aws.amazon.com/cloudshell/home?region=ap-northeast-1)
 
-1. Click the **CloudShell** button above (it opens in Osaka)
+1. Click the **CloudShell** button above (it opens in Tokyo)
 2. Run the following commands:
    ```bash
    curl -sO https://raw.githubusercontent.com/daily-cloud-app/money/main/aws/template.yaml
@@ -132,9 +132,9 @@ Daily Money Flow 用の任意のクラウドバックエンドです。ご自身
 
 ### クイックスタート
 
-[![Open in CloudShell](https://img.shields.io/badge/AWS-CloudShell-orange?logo=amazonaws)](https://console.aws.amazon.com/cloudshell/home?region=ap-northeast-3)
+[![Open in CloudShell](https://img.shields.io/badge/AWS-CloudShell-orange?logo=amazonaws)](https://console.aws.amazon.com/cloudshell/home?region=ap-northeast-1)
 
-1. 上記の **CloudShell** ボタンをクリック（大阪で開きます）
+1. 上記の **CloudShell** ボタンをクリック（東京で開きます）
 2. 以下を実行:
    ```bash
    curl -sO https://raw.githubusercontent.com/daily-cloud-app/money/main/aws/template.yaml
